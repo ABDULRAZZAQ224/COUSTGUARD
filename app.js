@@ -85,14 +85,16 @@
   // المسمى الوظيفي قبل الاسم (مثل: مهندس اختصاص أول فهد الشيتان)
   function titleName(u) { return u ? ((u.job_title ? u.job_title + " " : "") + u.full_name) : ""; }
   function zamOf(r) { var u = db && userById(r.user_id); return u ? u.zam || "m" : "m"; }
-  function inZam(r) { return /^[123]$/.test(zamOf(r)); }
+  // هل لهذا النظام (الصباحي أو أحد الزامات) أمر أو مساعد أمر؟ إن وُجد يعتمد طلبات موظفيه أولًا
+  function hasCmd(z) { return !!(db && z && db.users.some(function (u) { return u.role === "z" && u.zam_cmd === z; })); }
+  function inZam(r) { return hasCmd(zamOf(r)); }
   var PRO_BLOCK = ["perm", "leave", "med", "ext"]; // غير متاحة للمهنيين
   function approverName(u, pro) {
-    return pro ? L("مسؤول المهنيين", "the Professionals Officer") : /^[123]$/.test((u || {}).zam || "") ? zcmdName(u.zam) : L("الإداري", "the administrative clerk");
+    return pro ? L("مسؤول المهنيين", "the Professionals Officer") : hasCmd((u || {}).zam || "m") ? zcmdName(u.zam || "m") : L("الإداري", "the administrative clerk");
   }
   function routeTxt(u) {
     var z = (u || {}).zam || "m";
-    return /^[123]$/.test(z) ? L("يعتمد " + zcmdName(z) + " هذا الطلب أولًا، ثم يعتمده الإداري وينفّذه.", zcmdName(z) + " approves this request first, then the clerk approves and executes it.")
+    return hasCmd(z) ? L("يعتمد " + zcmdName(z) + " هذا الطلب أولًا، ثم يعتمده الإداري وينفّذه.", zcmdName(z) + " approves this request first, then the clerk approves and executes it.")
       : L("يعتمد الإداريُّ هذا الطلب.", "The administrative clerk approves this request.");
   }
   function avaHtml(u, title) { return '<span class="ava"' + (title ? ' title="' + esc(title) + '"' : "") + ">" + (u && u.photo ? '<img src="' + u.photo + '" alt="">' : ic("user")) + "</span>"; }
@@ -274,14 +276,14 @@
     if (r.status === "r") return "rej";
     if (r.status === "a") return r.done_at ? "done" : "exec";
     if (isPro(r) && !r.pro_by) return "pro";
-    if (!isPro(r) && inZam(r) && !r.cmd_by) return "cmd"; // موظف زام ← أمر الزام أولًا
+    if (!isPro(r) && inZam(r) && !r.cmd_by) return "cmd"; // أمر الزام أو مساعده (ومنه الدوام الصباحي) أولًا، ثم الإداري
     return "clerk"; // الإداري يعتمد الدوام الصباحي فقط
   }
   var STAGE_ROLES = { pro: "ms", cmd: "zs", clerk: "as", exec: "as" };
   function canAct(u, r) {
     var sg = stage(r), s = STAGE_ROLES[sg];
     if (!(u && s && s.indexOf(u.role) >= 0)) return false;
-    return sg !== "cmd" || u.role !== "z" || u.zam_cmd === zamOf(r);
+    return sg !== "cmd" || u.role !== "z" || (u.zam_cmd === zamOf(r) && r.user_id !== u.id); // ما يعتمد طلبه بنفسه
   }
   function rejText(r) { return r.auto_rejected ? L("تجاوز الحد الشهري للاستئذانات (" + LIMIT + ")", "Monthly permission limit (" + LIMIT + ") exceeded") : r.reject_reason; }
 
@@ -317,7 +319,9 @@
       [12, "zam3", "z", "يوسف خالد الصباح", "أمر الزام الثالث", "ملازم أول", "3"],
       [13, "asst1", "z", "مشعل عادل الرشيدي", "مساعد أمر الزام الأول", "ملازم", "1", 1],
       [14, "asst2", "z", "عبدالعزيز سعد الهاجري", "مساعد أمر الزام الثاني", "ملازم", "2", 1],
-      [15, "asst3", "z", "طلال محمد العجمي", "مساعد أمر الزام الثالث", "ملازم", "3", 1]
+      [15, "asst3", "z", "طلال محمد العجمي", "مساعد أمر الزام الثالث", "ملازم", "3", 1],
+      [16, "zamm", "z", "خالد عبدالله الفضلي", "أمر الدوام الصباحي", "رائد", "m"],
+      [17, "asstm", "z", "ناصر فهد الشمري", "مساعد أمر الدوام الصباحي", "نقيب", "m", 1]
     ].map(function (x) {
       return { id: x[0], username: x[1], password: "123456", role: x[2], full_name: x[3], job_title: x[4], rank: x[5],
                civil_id: "2900101000" + pad(x[0]), phone: "5" + ("000000" + x[0]).slice(-7), duty: x[0] === 4 ? ymd(t) : "", pro: x[0] === 9,
@@ -348,7 +352,7 @@
       { id: 2, uid: 8, name: "", phone: "", mode: "cycle", days: [], on: 1, off: 1, start: d(1) },
       { id: 3, uid: 1, name: "", phone: "", mode: "week", days: [0, 1, 2, 3, 4], on: 1, off: 0, start: d(0) }
     ];
-    var D = { users: u, reqs: reqs, roster: roster, audit: [], statOk: {}, seq: { u: 16, r: 12, out: {}, d: 4 }, meetBlocks: {}, seenMeet: {}, seeded: now };
+    var D = { users: u, reqs: reqs, roster: roster, audit: [], statOk: {}, seq: { u: 18, r: 12, out: {}, d: 4 }, meetBlocks: {}, seenMeet: {}, seeded: now };
     reqs.slice().sort(function (a, b) { return a.created < b.created ? -1 : 1; }).forEach(function (r) { r.ref = nextRef(D, r.created); });
     // سجل عمليات تجريبي مبني على الطلبات (للتنبيهات وسجل العمليات)
     reqs.forEach(function (r) {
@@ -573,7 +577,7 @@
         item("#/my", L("طلباتي", "My requests"), "file", "emhoasz", 0, cur === "my"),
         item("#/review", L("متابعة الطلبات", "Requests overview"), "list", "hos", c.pending, cur === "review"),
         item("#/pro", L("اعتماد المهنيين", "Professionals approval"), "check", "ms", c.pro, cur === "pro"),
-        item("#/zam?f=w", L("اعتماد الزام", "Shift approvals"), "check", "zs", c.cmd, cur === "zam"),
+        item("#/zam?f=w", u.zam_cmd === "m" ? L("اعتماد الدوام الصباحي", "Morning shift approvals") : L("اعتماد الزام", "Shift approvals"), "check", "zs", c.cmd, cur === "zam"),
         item("#/queue?f=w", L("اعتماد الطلبات", "Approve requests"), "check", "as", c.clerk, cur === "queue" && (f === "w" || !f)),
         item("#/queue?f=n", L("تنفيذ الطلبات", "Execute requests"), "sliders", "as", c.exec, cur === "queue" && !!f && f !== "w")
       ]) +
@@ -790,7 +794,7 @@
 
   /* ---------- تسجيل الدخول ---------- */
   var loginState = { errs: null, val: {} };
-  var DEMO = ["admin", "head", "officer", "pro", "clerk", "zam1", "emp", "emp2", "pemp"];
+  var DEMO = ["admin", "head", "officer", "pro", "clerk", "zamm", "zam1", "asst1", "emp", "emp2", "pemp", "asstm"];
   function viewLogin() {
     var s = loginState; loginState = { errs: null, val: {} };
     var demo = DEMO.map(function (n) { return load().users.filter(function (u) { return u.username === n && u.password === "123456"; })[0]; }).filter(Boolean);
@@ -1744,7 +1748,7 @@
       L("الصلاحية", "Role") + "</th><th>" + L("كلمة المرور", "Password") + "</th><th>" + L("الختم", "Stamp") + "</th><th></th></tr></thead><tbody>" + rows + "</tbody></table></div>";
   }
   function roleOpts() {
-    return { e: roleName("e"), m: roleName("m"), h: roleName("h"), o: roleName("o"), a: roleName("a"), z1: zcmdName("1"), z2: zcmdName("2"), z3: zcmdName("3"),
+    return { e: roleName("e"), m: roleName("m"), h: roleName("h"), o: roleName("o"), a: roleName("a"), zm: zcmdName("m"), ym: L("مساعد ", "Assistant ") + zcmdName("m"), z1: zcmdName("1"), z2: zcmdName("2"), z3: zcmdName("3"),
       y1: L("مساعد ", "Assistant ") + zcmdName("1"), y2: L("مساعد ", "Assistant ") + zcmdName("2"), y3: L("مساعد ", "Assistant ") + zcmdName("3") };
   }
   function userEditForm(u) {
@@ -1781,7 +1785,7 @@
       u.full_name = d.full_name.replace(/\s+/g, " "); u.rank = d.rank || ""; u.job_title = d.job_title; u.username = d.username; u.phone = ph; u.civil_id = cid; u.pro = !!d.pro;
       u.mil_no = mil; u.zam = ZAMS[d.zam] ? d.zam : "m"; if (img) u.photo = img;
       if (u.role !== "s") {
-        if (/^[zy][123]$/.test(d.role)) { u.role = "z"; u.zam_cmd = d.role.charAt(1); u.asst = d.role.charAt(0) === "y"; u.job_title = (u.asst ? "مساعد " : "") + "أمر " + ZAMS[u.zam_cmd][0]; } // المسمى يعطيه مدير النظام فقط
+        if (/^[zy][123m]$/.test(d.role)) { u.role = "z"; u.zam_cmd = d.role.charAt(1); u.asst = d.role.charAt(0) === "y"; u.job_title = (u.asst ? "مساعد " : "") + "أمر " + ZAMS[u.zam_cmd][0]; } // المسمى يعطيه مدير النظام فقط
         else { u.role = d.role; u.zam_cmd = ""; u.asst = false; }
       }
       if (d.password) u.password = d.password;

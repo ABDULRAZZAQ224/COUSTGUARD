@@ -558,3 +558,26 @@ table.mtab tr.blk td{background:#f1f5f9}
 /* ===== المتابعة: أين الطلب الآن ===== */
 .where{background:#f5f8fc;border:1px solid var(--line);border-inline-start:4px solid var(--navy2);border-radius:10px;padding:6px 10px;font-size:14px;color:#334155;margin:8px 0}
 .where b{color:var(--navy)}
+
+/* ===== نموذج زيارة المواقع ===== */
+.sfinfo .acc-h .ava{width:56px;height:56px}
+table.sft input{margin:0;padding:6px 8px;min-width:140px}
+table.sft tr.offr td{opacity:.45}table.sft tr.offr input{text-decoration:line-through}
+table.sft tr.lv td{background:#f5f0ff}
+.ps{display:block;color:#0369a1;font-size:12px;font-weight:700;margin-top:2px}
+.pdfwrap{position:fixed;left:-10000px;top:0}
+.pdfbox{width:760px;background:#fff}
+.sfp{font-family:Tajawal,Tahoma,Arial,sans-serif;color:#000;background:#fff;padding:8px 6px;direction:rtl}
+.sfh{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.sfh>div b{display:block;font-size:17px;line-height:1.6}
+.sfh .logos img{height:64px;width:auto}
+.sfti{text-align:center;font-size:17px;margin:10px 0 14px;text-decoration:underline}
+.sfp table{width:100%;border-collapse:collapse;margin:0 0 12px;background:#fff}
+.sfp th,.sfp td{border:1px solid #000;padding:6px 8px;font-size:14px;color:#000;background:#fff}
+.sfi th{width:28%;background:#f2f2f2!important;text-align:start}
+.sfr th{background:#f2f2f2!important;text-align:center}.sfr td{text-align:center;height:26px}
+.sfr td:first-child{width:6%}.sfr td:nth-child(2){width:34%}.sfr td:nth-child(3){width:12%}.sfr td:nth-child(4){width:18%}
+.sfs1{font-size:15px;margin:10px 0}
+.sfsg{display:flex;justify-content:space-between;margin-top:28px;padding:0 20px}
+.sfsg div{text-align:center;min-width:180px}.sfsg span{font-weight:700;font-size:15px}.sfsg i{display:block;border-bottom:1px solid #000;height:36px}
+@media print{#print .sfp th,#print .sfp td{font-size:11pt}#print .sfr td{height:22px}}

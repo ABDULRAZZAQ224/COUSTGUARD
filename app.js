@@ -86,10 +86,11 @@
   function titleName(u) { return u ? ((u.job_title ? u.job_title + " " : "") + u.full_name) : ""; }
   function zamOf(r) { var u = db && userById(r.user_id); return u ? u.zam || "m" : "m"; }
   // هل لهذا النظام (الصباحي أو أحد الزامات) أمر أو مساعد أمر؟ إن وُجد يعتمد طلبات موظفيه أولًا
-  function hasCmd(z) { return !!(db && z && db.users.some(function (u) { return u.role === "z" && /^[123]$/.test(u.zam_cmd) && (z === "m" || u.zam_cmd === z); })); }
+  function hasCmd(z) { return !!(db && z && db.users.some(function (u) { return u.role === "z" && /^[123]$/.test(u.zam_cmd) && u.zam_cmd === z; })); }
   // من يعتمد طلبات هذا النظام: أمر زامه، والدوام الصباحي يعتمده أمر الزام أو مساعده (أي زام)
   function cmdLabel(z) { return z === "m" ? L("أمر الزام أو مساعده", "a shift commander or assistant") : zcmdName(z); }
-  function cmdOwns(u, z) { return u.role === "z" && (z === "m" || u.zam_cmd === z); }
+  function cmdOwns(u, z) { return u.role === "z" && u.zam_cmd === z; }            // يعتمد: زامه فقط
+  function cmdSees(u, z) { return u.role === "z" && (z === "m" || u.zam_cmd === z); } // يطّلع: زامه + الدوام الصباحي
   function inZam(r) { return hasCmd(zamOf(r)); }
   var PRO_BLOCK = ["perm", "leave", "med", "ext"]; // غير متاحة للمهنيين
   function approverName(u, pro) {
@@ -184,13 +185,14 @@
 
   /* ---------- أمر الزام: اعتماد طلبات موظفي زامه ثم تحويلها للإداري للتنفيذ ---------- */
   function viewZam(q, u) {
-    var base = load().reqs.filter(function (r) { return !isPro(r) && inZam(r) && (u.role !== "z" || cmdOwns(u, zamOf(r))); });
-    var intro = '<p class="msg">' + (u.role === "z" ? L("طلبات موظفي ", "Requests from ") + T(ZAMS[u.zam_cmd]) + L(" وموظفي الدوام الصباحي — بعد اعتمادك يُحال الطلب إلى الإداري لاعتماده وتنفيذه.", " and morning staff — after your approval the request goes to the clerk for approval and execution.")
+    var base = load().reqs.filter(function (r) { return !isPro(r) && (u.role === "z" ? cmdSees(u, zamOf(r)) : true); });
+    var intro = '<p class="msg">' + (u.role === "z" ? L("طلبات موظفي ", "Requests from ") + T(ZAMS[u.zam_cmd]) + L(" للاعتماد (ثم الإداري)، وطلبات الدوام الصباحي للاطلاع فقط — المسؤول الأول عنها الإداري.", " to approve (then the clerk), and morning staff requests for viewing only — the clerk is responsible for them.")
       : L("طلبات موظفي الزامات الثلاثة (اعتمادك يكون بالنيابة عن أمر الزام).", "Requests from all three shifts (you approve on behalf of the shift commander).")) + "</p>";
     return listView("zam", u, q, base, "w", [
       ["w", L("بانتظار اعتمادك", "Awaiting your approval"), function (r) { return stage(r) === "cmd"; }, true],
       ["ok", L("اعتمدتَها", "Approved by you"), function (r) { return !!r.cmd_by && r.status !== "r"; }, true],
       ["r", L("مرفوض", "Rejected"), function (r) { return r.status === "r"; }, true],
+      ["mv", L("الدوام الصباحي (اطلاع)", "Morning staff (view)"), function (r) { return zamOf(r) === "m"; }],
       ["all", L("الكل", "All"), ALL]
     ], "zam", intro);
   }
@@ -326,7 +328,7 @@
     ].map(function (x) {
       return { id: x[0], username: x[1], password: "123456", role: x[2], full_name: x[3], job_title: x[4], rank: x[5],
                civil_id: "2900101000" + pad(x[0]), phone: "5" + ("000000" + x[0]).slice(-7), duty: x[0] === 4 ? ymd(t) : "", pro: x[0] === 9,
-               zam: x[0] === 6 ? "1" : "m", zam_cmd: x[6] || "", asst: !!x[7], mil_no: x[0] === 9 ? "45127" : "", photo: "" };
+               zam: x[0] === 6 ? "1" : "m", pat: x[0] === 6 ? "2-4" : "m", zam_cmd: x[6] || "", asst: !!x[7], mil_no: x[0] === 9 ? "45127" : "", photo: "" };
     });
     function R(o) {
       return Object.assign({ date_to: "", depart_date: "", time_from: "", time_to: "", meet_with: "", meet_reason: "", perm_period: "", notes: "", med: "", secret: "",
@@ -373,7 +375,11 @@
     if (!db || !db.users) { db = seed(); save(); }
     if (!db.statOk) db.statOk = {};
     if (!db.seq.out) db.seq.out = {};
-    db.users.forEach(function (u) { if (u.pro === undefined) u.pro = u.role === "e" && proTitle(u.job_title); if (!u.zam) u.zam = "m"; });
+    db.users.forEach(function (u) { if (u.pro === undefined) u.pro = u.role === "e" && proTitle(u.job_title); if (!u.zam) u.zam = "m"; if (!u.pat) u.pat = u.zam === "m" ? "m" : "1-2"; });
+    if (!db.rotaAnchor) db.rotaAnchor = "2026-01-04";
+    if (!db.sites) db.sites = DEF_SITES.slice();
+    if (!db.patrols) db.patrols = DEF_PATROLS.map(function (n) { return { name: n, site: "" }; });
+    if (!db.siteForms) db.siteForms = {};
     if (!db.meetBlocks) db.meetBlocks = {};
     var fixed = 0;
     db.users.forEach(function (u) { if (u.role === "z" && !/^[123]$/.test(u.zam_cmd || "")) { u.role = "e"; u.zam_cmd = ""; u.asst = false; if (/الدوام الصباحي/.test(u.job_title)) u.job_title = "موظف"; fixed++; } });
@@ -475,6 +481,8 @@
     queue: { roles: "as", view: viewQueue },
     stats: { roles: "mhoas", view: viewStats },
     users: { roles: "s", view: viewUsers },
+    site: { roles: "emhoasz", view: viewSite },
+    sites: { roles: "s", view: viewSites },
     zam: { roles: "zs", view: viewZam },
     meetcal: { roles: "hs", view: viewMeetCal },
     account: { roles: "emhoasz", view: viewAccount },
@@ -579,15 +587,17 @@
       item("#/home", L("الرئيسية", "Home"), "home", "emhoasz", 0, cur === "home") +
       group(L("إدارة الطلبات", "Requests"), [
         item("#/my", L("طلباتي", "My requests"), "file", "emhoasz", 0, cur === "my"),
+        item("#/site", L("نموذج زيارة المواقع", "Site-visit form"), "clip", "emhoasz", 0, cur === "site"),
         item("#/review", L("متابعة الطلبات", "Requests overview"), "list", "hos", c.pending, cur === "review"),
         item("#/pro", L("اعتماد المهنيين", "Professionals approval"), "check", "ms", c.pro, cur === "pro"),
-        item("#/zam?f=w", L("اعتماد الزام والصباحي", "Shift & morning approvals"), "check", "zs", c.cmd, cur === "zam"),
+        item("#/zam?f=w", L("اعتماد الزام", "Shift approvals"), "check", "zs", c.cmd, cur === "zam"),
         item("#/queue?f=w", L("اعتماد الطلبات", "Approve requests"), "check", "as", c.clerk, cur === "queue" && (f === "w" || !f)),
         item("#/queue?f=n", L("تنفيذ الطلبات", "Execute requests"), "sliders", "as", c.exec, cur === "queue" && !!f && f !== "w")
       ]) +
       group(L("إدارة الموظفين", "Staff"), [
         item("#/users", L("الموظفون والصلاحيات", "Staff & permissions"), "users", "s", 0, cur === "users"),
         item("#/duty", L("زام الإداري", "Duty roster"), "calendar", "s", 0, cur === "duty"),
+        item("#/sites", L("المواقع والدوريات", "Sites & patrols"), "list", "s", 0, cur === "sites"),
         item("#/meetcal", L("مواعيد المقابلات", "Meeting calendar"), "calendar", "hs", c.meet, cur === "meetcal")
       ]) +
       group(L("التقارير والإدارة", "Reports & admin"), [
@@ -612,7 +622,8 @@
       '</span><span class="by">' + CREDIT.replace("ABDULRAZZAQ ALHAJRI", "<b>ABDULRAZZAQ ALHAJRI</b>") + "</span></footer>";
   }
   var PT = { my: ["طلباتي", "My requests"], review: ["متابعة الطلبات", "Requests overview"], pro: ["اعتماد المهنيين", "Professionals approval"],
-             queue: ["اعتماد وتنفيذ الطلبات", "Approve & execute requests"], zam: ["اعتماد طلبات الزام", "Shift requests approval"], stats: ["الإحصائيات والتقارير", "Statistics & reports"] };
+             queue: ["اعتماد وتنفيذ الطلبات", "Approve & execute requests"], site: ["نموذج زيارة المواقع (بدل الموقع)", "Site-visit form (site allowance)"],
+             sites: ["المواقع والدوريات", "Sites & patrols"], zam: ["اعتماد طلبات الزام", "Shift requests approval"], stats: ["الإحصائيات والتقارير", "Statistics & reports"] };
   function layout(u, r, content) {
     var c = counts(u);
     return '<div class="lay">' + topbar(u, c) + '<div class="body"><aside class="side noprint" id="side">' + sideNav(u, r, c) + "</aside>" +
@@ -631,7 +642,7 @@
   function scopeFor(u) {
     var R = load().reqs;
     return u.role === "e" ? R.filter(function (r) { return r.user_id === u.id; }) : u.role === "m" ? R.filter(function (r) { return isPro(r) || r.user_id === u.id; })
-      : u.role === "z" ? R.filter(function (r) { return r.user_id === u.id || (!isPro(r) && cmdOwns(u, zamOf(r))); }) : R;
+      : u.role === "z" ? R.filter(function (r) { return r.user_id === u.id || (!isPro(r) && cmdSees(u, zamOf(r))); }) : R;
   }
   function hrefFor(u, k) {
     var M = {
@@ -651,7 +662,7 @@
     if (!r) return false;
     if (r.user_id === u.id) return true;
     if (u.role === "m") return isPro(r);
-    if (u.role === "z") return !isPro(r) && cmdOwns(u, zamOf(r));
+    if (u.role === "z") return !isPro(r) && cmdSees(u, zamOf(r));
     if (u.role === "a") return isPro(r) ? r.status === "a" : !inZam(r) || !!r.cmd_by;
     return false;
   }
@@ -672,6 +683,7 @@
     var alerts = load().audit.filter(function (a) { return alertOk(u, a); }).slice(0, 5);
     var QK = [
       ["#/my", "plus", L("طلب جديد", "New request"), L("إجازة، مقابلة، طلبات أخرى…", "Leave, meeting, other requests…"), "emhoasz"],
+      ["#/site", "clip", L("زيارة المواقع", "Site visits"), L("التواريخ تلقائيًا حسب نوبتك", "Dates filled from your shift"), "emhoasz"],
       ["#/zam?f=w", "check", L("اعتماد الزام", "Shift approvals"), L("طلبات موظفي زامك", "Your shift's requests"), "z"],
       ["#/meetcal", "calendar", L("مواعيد المقابلات", "Meeting calendar"), L("الحجوزات وإغلاق الأيام", "Bookings and closed days"), "hs"],
       ["#/queue?f=w", "check", L("اعتماد الطلبات", "Approve requests"), L("بانتظار اعتمادك", "Awaiting your approval"), "as"],
@@ -856,7 +868,8 @@
       field("civil_id", L("الرقم المدني (هو اسم المستخدم)", "Civil ID (this is your username)"), { required: "", inputmode: "numeric", maxlength: "12" }, s.errs, s.val.civil_id) +
       field("mil_no", L("الرقم العسكري (إلزامي للمهنيين)", "Military number (required for professionals)"), { inputmode: "numeric", maxlength: "12" }, s.errs, s.val.mil_no) +
       field("phone", L("رقم الهاتف", "Phone number"), { required: "", inputmode: "numeric", maxlength: "8" }, s.errs, s.val.phone) +
-      select("zam", L("نظام العمل", "Work system"), opts(ZAMS), s.errs, s.val.zam, true) +
+      select("pat", L("النوبة", "Shift pattern"), opts(PATS), s.errs, s.val.pat, true) +
+      select("zam", L("الزام (لأصحاب النوبات)", "Shift (for shift workers)"), { "1": T(ZAMS["1"]), "2": T(ZAMS["2"]), "3": T(ZAMS["3"]) }, s.errs, s.val.zam, true) +
       field("photo", L("الصورة الشخصية", "Profile photo"), { type: "file", accept: "image/*", required: "" }, s.errs) +
       field("password1", L("كلمة المرور", "Password"), { type: "password", required: "", autocomplete: "new-password" }, s.errs) +
       field("password2", L("تأكيد كلمة المرور", "Confirm password"), { type: "password", required: "", autocomplete: "new-password" }, s.errs) +
@@ -873,7 +886,9 @@
     if (isProf && !mil) e.mil_no = L("الرقم العسكري إلزامي للمهنيين", "Military number is required for professionals");
     else if (mil && !/^\d{3,12}$/.test(mil)) e.mil_no = L("الرقم العسكري أرقام فقط", "Military number must be digits");
     if (!/^\d{8}$/.test(ph)) e.phone = L("رقم الهاتف يجب أن يكون 8 أرقام", "Phone number must be 8 digits");
-    if (!ZAMS[d.zam]) e.zam = L("اختر نظام العمل", "Choose your work system");
+    if (!PATS[d.pat]) e.pat = L("اختر النوبة", "Choose your shift pattern");
+    else if (d.pat === "m") d.zam = "m";
+    else if (!/^[123]$/.test(d.zam || "")) e.zam = L("اختر الزام", "Choose your shift");
     if (!file) e.photo = L("أضف صورتك الشخصية", "Add your profile photo");
     else if (!/^image\//.test(file.type)) e.photo = L("يجب أن يكون الملف صورة", "The file must be an image");
     if ((d.password1 || "").length < 6) e.password1 = L("كلمة المرور 6 أحرف على الأقل", "Password must be at least 6 characters");
@@ -881,7 +896,7 @@
     if (Object.keys(e).length) { regState = { errs: e, val: d }; return render(); }
     shrink(file, 320).then(function (img) {
       D.users.push({ id: D.seq.u++, username: cid, password: d.password1, role: "e", full_name: fn.join(" "), job_title: d.job_title, rank: "", civil_id: cid, phone: ph, duty: "",
-        pro: isProf, mil_no: mil, zam: d.zam, zam_cmd: "", photo: img });
+        pro: isProf, mil_no: mil, zam: d.zam, pat: d.pat, zam_cmd: "", photo: img });
       save();
       flash("ok", L("تم إنشاء الحساب — اسم المستخدم: " + cid + " (رقمك المدني)", "Account created — username: " + cid + " (your Civil ID)") +
         (isProf ? L(" — تم تسجيلك ضمن المهنيين (تابع لمسؤول المهنيين).", " — registered as a professional (under the Professionals Officer).") : ""));
@@ -1736,6 +1751,144 @@
     flash("ok", L("تم تغيير كلمة المرور بنجاح", "Password changed successfully")); render();
   }
 
+  /* ---------- النوبات + نموذج زيارة المواقع (بدل الموقع) ---------- */
+  var PATS = { m: ["صباحي (الأحد – الخميس)", "Morning (Sun – Thu)"], "1-2": ["يوم عمل – يومين راحة", "1 day on – 2 days off"], "2-4": ["يومين عمل – أربعة أيام راحة", "2 days on – 4 days off"] };
+  var DEF_SITES = ["قاعدة نواف الأحمد البحرية", "مركز الخيران الساحلي", "مركز جالبوت الساحلي", "مركز الصبية الساحلي", "نادي ضباط الشرطة", "الحوض الجاف", "الشويخ",
+    "جنوب جزيرة عوهة", "شمال جزيرة كبر", "جنوب جزيرة الزور"];
+  var DEF_PATROLS = ["دوبة 10", "دوبة 20", "دوبة 30", "دوبة 40", "دوبة 60", "يخت جابر", "يخت الفنطاس", "سواحل 308", "سواحل 311", "سواحل 312", "سواحل 315"];
+  function patOf(u) { return PATS[(u || {}).pat] ? u.pat : /^[123]$/.test((u || {}).zam || "") ? "1-2" : "m"; }
+  // أيام الموقع في الشهر: الصباحي الأحد–الخميس، والنوبات: يوم الدخول + أيام العمل + يوم الخروج (حسب الزام وتاريخ بداية الدورة)
+  function siteDates(u, ym) {
+    var y = +ym.slice(0, 4), mo = +ym.slice(5, 7) - 1, first = new Date(y, mo, 1), last = new Date(y, mo + 1, 0), pat = patOf(u), set = {}, d;
+    if (pat === "m") { for (d = first; d <= last; d = addDays(d, 1)) if (d.getDay() <= 4) set[ymd(d)] = 1; return Object.keys(set).sort(); }
+    var on = pat === "1-2" ? 1 : 2, L0 = pat === "1-2" ? 3 : 6, k = /^[123]$/.test(u.zam || "") ? +u.zam : 1, off = (k - 1) * on, A = parseDate(load().rotaAnchor || "2026-01-04");
+    for (d = addDays(first, -on); d <= last; d = addDays(d, 1)) {
+      var i = Math.round((d - A) / 864e5);
+      if (((i - off) % L0 + L0) % L0 === 0) for (var j = 0; j <= on; j++) { var x = addDays(d, j); if (x >= first && x <= last) set[ymd(x)] = 1; }
+    }
+    return Object.keys(set).sort();
+  }
+  // أيام الإجازات (غير المرفوضة) تُستبعد من النموذج
+  function leaveSet(u) {
+    var s = {};
+    load().reqs.forEach(function (r) {
+      if (r.user_id !== u.id || r.status === "r" || LV_KINDS.indexOf(r.kind) < 0) return;
+      for (var d = parseDate(r.date_from), e = parseDate(r.date_to || r.date_from); d <= e; d = addDays(d, 1)) s[ymd(d)] = 1;
+    });
+    return s;
+  }
+  function patrolSite(name) { var p = (load().patrols || []).filter(function (x) { return x.name === name; })[0]; return p && p.site ? p.site : ""; }
+  function siteDisp(v) { var s = patrolSite(v); return s ? v + " (" + s + ")" : v; }
+  function sfKey(u, ym) { return u.id + "|" + ym; }
+  function sfGet(u, ym) { var D = load(); D.siteForms = D.siteForms || {}; return D.siteForms[sfKey(u, ym)] || (D.siteForms[sfKey(u, ym)] = { work: "", site: "", rows: {} }); }
+  function sfRows(u, ym) {
+    var F = sfGet(u, ym), lv = leaveSet(u);
+    return siteDates(u, ym).map(function (d) {
+      var r = F.rows[d] || {};
+      return { d: d, site: r.site != null ? r.site : F.site, work: r.work != null ? r.work : F.work, off: !!r.off, leave: !!lv[d] };
+    });
+  }
+  var sfCur = { uid: 0, ym: "" };
+  function viewSite(q, u) {
+    var D = load(), canPick = "ahos".indexOf(u.role) >= 0, who = canPick && q.w ? userById(+q.w) || u : u;
+    var now = new Date(), ym = /^\d{4}-\d{2}$/.test(q.m || "") ? q.m : now.getFullYear() + "-" + pad(now.getMonth() + 1);
+    sfCur = { uid: who.id, ym: ym };
+    var F = sfGet(who, ym), rows = sfRows(who, ym), used = rows.filter(function (r) { return !r.off && !r.leave; }).length;
+    var people = D.users.slice().sort(function (a, b) { return a.full_name.localeCompare(b.full_name, "ar"); }), pat = patOf(who);
+    var dl = '<datalist id="sitelist">' + (D.sites || []).map(function (x) { return '<option value="' + esc(x) + '">'; }).join("") +
+      (D.patrols || []).map(function (p) { return '<option value="' + esc(p.name) + '">' + (p.site ? esc(p.site) : "") + "</option>"; }).join("") + "</datalist>";
+    var trs = rows.map(function (r, i) {
+      var dd = parseDate(r.d), cls = r.leave ? "lv" : r.off ? "offr" : "";
+      return '<tr class="' + cls + '"><td>' + (i + 1) + '</td><td><input list="sitelist" data-sfr="site" data-d="' + r.d + '" value="' + esc(r.site) + '" placeholder="' + L("اختر أو اكتب الموقع / الدورية", "Pick or type a site / patrol") + '"' + (r.leave || r.off ? " disabled" : "") + ">" +
+        (patrolSite(r.site) ? '<small class="ps">📍 ' + esc(patrolSite(r.site)) + "</small>" : "") + "</td><td>" + T(WD[dd.getDay()]) + "</td><td>" + r.d + '</td><td><input data-sfr="work" data-d="' + r.d + '" value="' + esc(r.work) + '"' + (r.leave || r.off ? " disabled" : "") + "></td><td>" +
+        (r.leave ? '<span class="chip">' + L("إجازة", "Leave") + "</span>" : '<button type="button" class="pbtn sm" data-act="sf-off" data-d="' + r.d + '">' + (r.off ? "↺ " + L("إرجاع", "Restore") : "✕ " + L("استبعاد", "Exclude")) + "</button>") + "</td></tr>";
+    }).join("");
+    return '<form class="flt noprint" data-f="filter" data-path="site">' +
+      (canPick ? '<label class="fl">' + L("الموظف", "Employee") + '<select name="w">' + people.map(function (x) { return '<option value="' + x.id + '"' + (x.id === who.id ? " selected" : "") + ">" + esc(x.full_name) + "</option>"; }).join("") + "</select></label>" : "") +
+      '<label class="fl">' + L("الشهر", "Month") + '<input type="month" name="m" value="' + ym + '"></label><button>' + L("عرض", "Show") + "</button></form>" +
+      '<div class="card sfinfo"><div class="acc-h">' + avaHtml(who) + "<div><b>" + esc(who.full_name) + "</b><small>" + esc(who.job_title) + " — " + L("الرقم المدني: ", "Civil ID: ") + esc(who.civil_id) + "</small></div></div>" +
+      rinfo([[L("النوبة", "Pattern"), T(PATS[pat])], [L("الزام", "Shift"), T(ZAMS[who.zam || "m"])], [L("الشهر", "Month"), "( " + ym.slice(5) + " / " + ym.slice(0, 4) + " )"], [L("عدد الأيام", "Days"), daysTxt(used)]]) +
+      '<p class="sub">' + (pat === "m" ? L("الدوام الصباحي: تُحسب أيام الأحد إلى الخميس.", "Morning shift: Sunday to Thursday are counted.")
+        : L("النوبات: يُحسب يوم الدخول وأيام العمل ويوم الخروج بالموقع، حسب الزام وبداية الدورة. أيام الإجازات تُستبعد تلقائيًا.", "Shifts: the entry day, working days and the exit day count as site days, based on the shift and cycle start. Leave days are excluded automatically.")) + "</p></div>" +
+      '<div class="card"><div class="fh"><b>📝 ' + L("اكتب نوع العمل فقط", "Just write the type of work") + "</b></div>" +
+      '<div class="row"><div class="fld"><label>' + L("نوع العمل (لكل الأيام)", "Type of work (all days)") + '</label><input id="sf_work" value="' + esc(F.work) + '" placeholder="' + L("مثال: صيانة أجهزة الاتصالات", "e.g. communications equipment maintenance") + '"></div>' +
+      '<div class="fld"><label>' + L("الموقع / الدورية (لكل الأيام — اختياري)", "Site / patrol (all days — optional)") + '</label><input id="sf_site" list="sitelist" value="' + esc(F.site) + '"></div></div>' +
+      '<p><button type="button" class="p" data-act="sf-apply">' + L("تطبيق على كل الأيام", "Apply to all days") + "</button></p></div>" + dl +
+      '<div class="tw"><table class="ltab sft"><thead><tr><th>م</th><th>' + L("الموقع", "Site") + "</th><th>" + L("اليوم", "Day") + "</th><th>" + L("التاريخ", "Date") + "</th><th>" + L("نوع العمل", "Type of work") + "</th><th></th></tr></thead><tbody>" +
+      (trs || '<tr><td colspan="6">' + L("لا توجد أيام في هذا الشهر.", "No days this month.") + "</td></tr>") + "</tbody></table></div>" +
+      '<div class="sbar share noprint"><button type="button" class="p" data-act="sf-print">🖨 ' + L("طباعة / حفظ PDF", "Print / save PDF") + "</button>" +
+      '<button type="button" class="wa sm" data-act="sf-share">📤 ' + L("إرسال واتساب (PDF)", "Send on WhatsApp (PDF)") + "</button>" +
+      '<button type="button" class="pbtn" data-act="sf-pdf">💾 ' + L("تنزيل PDF", "Download PDF") + "</button></div>";
+  }
+  // النموذج الرسمي بنفس شكل الملف (بالعربي دائمًا) للطباعة والـ PDF
+  function sfHtml(u, ym) {
+    var rows = sfRows(u, ym).filter(function (r) { return !r.off && !r.leave; }), trs = "";
+    rows.forEach(function (r, i) { trs += "<tr><td>" + (i + 1) + "</td><td>" + esc(siteDisp(r.site)) + "</td><td>" + WD[parseDate(r.d).getDay()][0] + "</td><td>" + r.d + "</td><td>" + esc(r.work) + "</td></tr>"; });
+    for (var k = rows.length; k < 12; k++) trs += "<tr><td>" + (k + 1) + "</td><td></td><td></td><td></td><td></td></tr>";
+    return '<div class="sfp" dir="rtl"><div class="sfh"><div><b>الإدارة العامة لخفر السواحل</b><b>الإدارة الفنيـــــة</b></div>' + logos() + "</div>" +
+      '<h2 class="sfti">نموذج زيارة المواقع بناءً على قرار مجلس الخدمة المدنية رقم ( 7 ) لسنة 2001 .</h2>' +
+      '<table class="sfi"><tr><th>الاســـــم</th><td>' + esc(u.full_name) + "</td></tr><tr><th>المسمى الوظيفي</th><td>" + esc(u.job_title) + "</td></tr>" +
+      "<tr><th>الرقـــم المدنـــي</th><td>" + esc(u.civil_id) + "</td></tr><tr><th>القســـــم</th><td>الكهرباء والالكترونيات</td></tr></table>" +
+      '<p class="sfs1">الموظف المذكــور أعلاه قام بزيارة المواقع الميدانية لشهر ( ' + ym.slice(5) + " / " + ym.slice(0, 4) + " ) على النحو الموضح بالجدول التالي:</p>" +
+      '<table class="sfr"><thead><tr><th>م</th><th>الموقع</th><th>اليوم</th><th>التاريخ</th><th>نوع العمل</th></tr></thead><tbody>' + trs + "</tbody></table>" +
+      '<div class="sfsg"><div><span>توقيع الموظف</span><i></i></div><div><span>توقيع رئيـــس القســــم</span><i></i></div></div></div>';
+  }
+  function loadPdfLib() {
+    return window.html2pdf ? Promise.resolve() : new Promise(function (ok, bad) {
+      var sc = document.createElement("script"); sc.src = "https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js";
+      sc.onload = ok; sc.onerror = bad; document.head.appendChild(sc);
+    });
+  }
+  function makePdf(html, name) {
+    return loadPdfLib().then(function () {
+      var wrap = document.createElement("div"), el = document.createElement("div"); wrap.className = "pdfwrap"; el.className = "pdfbox"; el.innerHTML = html;
+      wrap.appendChild(el); document.body.appendChild(wrap);
+      return window.html2pdf().set({ margin: [10, 10, 10, 10], filename: name, image: { type: "jpeg", quality: 0.95 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff" },
+        jsPDF: { unit: "mm", format: "a4", orientation: "portrait" } }).from(el).outputPdf("blob").then(function (b) { wrap.remove(); return b; }, function (er) { wrap.remove(); throw er; });
+    });
+  }
+  function dlBlob(blob, name) {
+    var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+  }
+  function sfAction(kind, btn) {
+    var u = userById(sfCur.uid); if (!u) return;
+    var ym = sfCur.ym, html = sfHtml(u, ym), name = "زيارة-المواقع-" + u.civil_id + "-" + ym + ".pdf";
+    var n = sfRows(u, ym).filter(function (r) { return !r.off && !r.leave; }).length;
+    var txt = "نموذج زيارة المواقع — " + u.full_name + " — شهر ( " + ym.slice(5) + " / " + ym.slice(0, 4) + " ) — " + daysTxt(n);
+    if (kind === "print") return doPrint(html);
+    var o = btn.innerHTML; btn.disabled = true; btn.innerHTML = "⏳ " + L("جاري تجهيز PDF…", "Preparing PDF…");
+    makePdf(html, name).then(function (blob) {
+      btn.disabled = false; btn.innerHTML = o;
+      if (kind === "share") {
+        var file = new File([blob], name, { type: "application/pdf" });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) return navigator.share({ files: [file], title: txt, text: txt }).catch(function () {});
+        dlBlob(blob, name); // على الكمبيوتر: يُنزَّل الملف ويُفتح واتساب لإرفاقه
+        window.open("https://wa.me/?text=" + encodeURIComponent(txt + "\n(مرفق ملف PDF)"), "_blank", "noopener");
+        flash("ok", L("تم تنزيل ملف PDF — أرفقه في محادثة الواتساب التي فُتحت.", "PDF downloaded — attach it in the WhatsApp chat that opened.")); return render();
+      }
+      dlBlob(blob, name);
+    }, function () {
+      btn.disabled = false; btn.innerHTML = o;
+      flash("err", L("تعذّر تجهيز PDF (تأكد من الاتصال بالإنترنت). يمكنك استخدام «طباعة / حفظ PDF».", "Could not prepare the PDF (check the internet connection). You can use “Print / save PDF”.")); render();
+    });
+  }
+  /* مدير النظام: المواقع والدوريات وموقع كل دورية + بداية دورة الزامات */
+  function viewSites() {
+    var D = load();
+    return '<p class="sub">' + L("هذه القوائم تظهر للموظفين في نموذج زيارة المواقع (يختار منها أو يكتب بنفسه). عند اختيار دورية يُكتب موقعها تلقائيًا.", "These lists appear in the site-visit form (pick or type). Choosing a patrol adds its location automatically.") + "</p>" +
+      '<form class="card" data-f="anchor"><div class="fh"><b>📅 ' + L("بداية دورة الزامات", "Shift cycle start") + '</b></div><div class="row"><div class="fld"><label>' + L("أول يوم عمل للزام الأول", "First working day of shift 1") +
+      '</label><input type="date" name="anchor" value="' + esc(D.rotaAnchor || "2026-01-04") + '"></div><div class="fld"><label>&nbsp;</label><button class="p">' + L("حفظ", "Save") + "</button></div></div>" +
+      '<p class="sub">' + L("منه يُحسب تلقائيًا: يوم عمل – يومين راحة (الأول ثم الثاني ثم الثالث)، ويومين عمل – أربعة أيام راحة (كل زام بعد الآخر بيومين).", "From it: 1 on – 2 off (shift 1, then 2, then 3), and 2 on – 4 off (each shift two days after the previous).") + "</p></form>" +
+      '<div class="sgrid"><section class="spanel"><h3>' + ic("list") + L("المواقع الثابتة", "Fixed sites") + '</h3><table class="ltab">' + (D.sites || []).map(function (x, i) {
+        return "<tr><td>" + esc(x) + '</td><td><button type="button" class="pbtn sm del" data-act="site-del" data-i="' + i + '">✕</button></td></tr>';
+      }).join("") + '</table><form class="flt" data-f="site-add"><input name="name" placeholder="' + L("موقع جديد", "New site") + '" required><button>' + L("إضافة", "Add") + "</button></form></section>" +
+      '<section class="spanel"><h3>' + ic("file") + L("الدوريات وموقع كل دورية", "Patrols and their location") + '</h3><table class="ltab">' + (D.patrols || []).map(function (p, i) {
+        return "<tr><td><b>" + esc(p.name) + '</b></td><td><select data-patrol="' + i + '"><option value="">' + L("— بدون موقع —", "— no location —") + "</option>" + (D.sites || []).map(function (x) {
+          return '<option value="' + esc(x) + '"' + (x === p.site ? " selected" : "") + ">" + esc(x) + "</option>"; }).join("") + '</select></td><td><button type="button" class="pbtn sm del" data-act="patrol-del" data-i="' + i + '">✕</button></td></tr>';
+      }).join("") + '</table><form class="flt" data-f="patrol-add"><input name="name" placeholder="' + L("دورية جديدة (مثل: دوبة 70)", "New patrol (e.g. Doba 70)") + '" required><button>' + L("إضافة", "Add") + "</button></form></section></div>";
+  }
+
   function viewUsers(q) {
     var D = load(), eu = q.edit ? userById(+q.edit) : null;
     var rows = D.users.map(function (u) {
@@ -1764,7 +1917,8 @@
       '<div class="row">' + field("job_title", L("المسمى الوظيفي", "Job title"), { required: "", dir: "auto" }, e, v.job_title) + field("username", L("اسم المستخدم (عربي أو إنجليزي)", "Username (Arabic or English)"), { required: "", dir: "auto" }, e, v.username) + "</div>" +
       '<div class="row">' + field("phone", L("رقم الهاتف (8 أرقام)", "Phone (8 digits)"), { required: "", inputmode: "numeric", maxlength: "8", dir: "ltr" }, e, v.phone) +
       field("civil_id", L("الرقم المدني (12 رقمًا)", "Civil ID (12 digits)"), { required: "", inputmode: "numeric", maxlength: "12", dir: "ltr" }, e, v.civil_id) + "</div>" +
-      '<div class="row">' + field("mil_no", L("الرقم العسكري", "Military number"), { inputmode: "numeric", maxlength: "12", dir: "ltr" }, e, v.mil_no) + select("zam", L("نظام العمل", "Work system"), opts(ZAMS), e, v.zam || "m") + "</div>" +
+      '<div class="row">' + field("mil_no", L("الرقم العسكري", "Military number"), { inputmode: "numeric", maxlength: "12", dir: "ltr" }, e, v.mil_no) + select("zam", L("نظام العمل / الزام", "Work system / shift"), opts(ZAMS), e, v.zam || "m") + "</div>" +
+      '<div class="row">' + select("pat", L("النوبة", "Shift pattern"), opts(PATS), e, patOf(v)) + "<div></div></div>" +
       '<div class="row">' + (u.role === "s" ? '<div class="fld"><label>' + L("الصلاحية", "Role") + "</label><input value=\"" + roleName("s") + '" readonly></div>' : select("role", L("الصلاحية (أمر الزام يمنحه مدير النظام فقط)", "Role (only the admin grants shift commander)"), roleOpts(), e, v.role)) +
       field("password", L("كلمة مرور جديدة (اتركها فارغة بدون تغيير)", "New password (leave blank to keep)"), { type: "password", autocomplete: "new-password" }, e) + "</div>" +
       '<label class="chk"><input type="checkbox" name="pro"' + (v.pro ? " checked" : "") + "> " + L("مهني — تابع لمسؤول المهنيين (طلباته يعتمدها مسؤول المهنيين)", "Professional — under the Professionals Officer (their requests are approved by the Professionals Officer)") + "</label>" +
@@ -1787,7 +1941,7 @@
     if (Object.keys(e).length) { editState = { errs: e, val: Object.assign({ id: u.id, pro: !!d.pro }, d) }; flash("err", L("راجع الحقول المظللة", "Please check the highlighted fields")); return render(); }
     (file ? shrink(file, 320) : Promise.resolve(null)).then(function (img) {
       u.full_name = d.full_name.replace(/\s+/g, " "); u.rank = d.rank || ""; u.job_title = d.job_title; u.username = d.username; u.phone = ph; u.civil_id = cid; u.pro = !!d.pro;
-      u.mil_no = mil; u.zam = ZAMS[d.zam] ? d.zam : "m"; if (img) u.photo = img;
+      u.mil_no = mil; u.zam = ZAMS[d.zam] ? d.zam : "m"; u.pat = d.zam === "m" ? "m" : (PATS[d.pat] && d.pat !== "m" ? d.pat : "1-2"); if (img) u.photo = img;
       if (u.role !== "s") {
         if (/^[zy][123]$/.test(d.role)) { u.role = "z"; u.zam_cmd = d.role.charAt(1); u.asst = d.role.charAt(0) === "y"; u.job_title = (u.asst ? "مساعد " : "") + "أمر " + ZAMS[u.zam_cmd][0]; } // المسمى يعطيه مدير النظام فقط
         else { u.role = d.role; u.zam_cmd = ""; u.asst = false; }
@@ -1820,6 +1974,9 @@
     else if (kind === "register") doRegister(f);
     else if (kind === "cmd") doCmd(f, ev.submitter);
     else if (kind === "pwd") doPwd(f);
+    else if (kind === "anchor" && me().role === "s") { var av = formData(f).anchor; if (/^\d{4}-\d{2}-\d{2}$/.test(av)) { load().rotaAnchor = av; save(); flash("ok", L("تم حفظ بداية الدورة", "Cycle start saved")); } render(); }
+    else if (kind === "site-add" && me().role === "s") { var sn = formData(f).name; if (sn && load().sites.indexOf(sn) < 0) { load().sites.push(sn); save(); } render(); }
+    else if (kind === "patrol-add" && me().role === "s") { var pn = formData(f).name; if (pn && !load().patrols.some(function (x) { return x.name === pn; })) { load().patrols.push({ name: pn, site: "" }); save(); } render(); }
     else if (kind === "req") doReq(f);
     else if (kind === "pro") doPro(f, ev.submitter);
     else if (kind === "decide") doDecide(f, ev.submitter);
@@ -1837,6 +1994,9 @@
   app.addEventListener("change", function (ev) {
     var t = ev.target;
     if (t.id === "f_kind") toggleKind();
+    if (t.id === "f_pat" && t.form && t.form.dataset.f === "register") { var zf = document.querySelector('[data-fld="zam"]'); if (zf) zf.hidden = t.value === "m"; }
+    if (t.dataset.sfr) { var su = userById(sfCur.uid); if (su) { var SF = sfGet(su, sfCur.ym), rw = SF.rows[t.dataset.d] || (SF.rows[t.dataset.d] = {}); rw[t.dataset.sfr] = t.value.trim(); save(); if (t.dataset.sfr === "site") render(); } return; }
+    if (t.dataset.patrol != null && (me() || {}).role === "s") { load().patrols[+t.dataset.patrol].site = t.value; save(); flash("ok", L("تم حفظ موقع الدورية", "Patrol location saved")); render(); return; }
     if (t.dataset.nav) { nav(t.value); return; }
     if (t.id === "f_time_from") syncPermTime();
     if (t.id === "f_date_from") syncLate();
@@ -1875,6 +2035,18 @@
       var pu = userById(+b.dataset.id), sp = document.getElementById("pw" + b.dataset.id);
       if (pu && sp) { sp.textContent = pu.password; sp.classList.add("on"); b.remove(); log("pwd_view", null, pu.username); save(); }
     }
+    else if (act === "sf-apply") {
+      var au = userById(sfCur.uid); if (!au) return;
+      var AF = sfGet(au, sfCur.ym); AF.work = document.getElementById("sf_work").value.trim(); AF.site = document.getElementById("sf_site").value.trim();
+      Object.keys(AF.rows).forEach(function (k) { delete AF.rows[k].site; delete AF.rows[k].work; });
+      save(); flash("ok", L("تم تطبيق نوع العمل والموقع على كل الأيام", "Applied to all days")); render();
+    }
+    else if (act === "sf-off") { var ou = userById(sfCur.uid); if (!ou) return; var OF = sfGet(ou, sfCur.ym), orw = OF.rows[b.dataset.d] || (OF.rows[b.dataset.d] = {}); orw.off = !orw.off; save(); render(); }
+    else if (act === "sf-print") sfAction("print", b);
+    else if (act === "sf-share") sfAction("share", b);
+    else if (act === "sf-pdf") sfAction("pdf", b);
+    else if (act === "site-del" && u0 && u0.role === "s") { load().sites.splice(+b.dataset.i, 1); save(); render(); }
+    else if (act === "patrol-del" && u0 && u0.role === "s") { load().patrols.splice(+b.dataset.i, 1); save(); render(); }
     else if (act === "mday") { document.getElementById("meet-pick").innerHTML = meetPicker(b.dataset.d, ""); }
     else if (act === "mslot") { var mdv = document.getElementById("f_date_from").value; document.getElementById("meet-pick").innerHTML = meetPicker(mdv, b.dataset.t); }
     else if (act === "mblock" && u0 && "hs".indexOf(u0.role) >= 0) {

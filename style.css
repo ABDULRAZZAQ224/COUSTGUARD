@@ -566,18 +566,24 @@ table.sft tr.offr td{opacity:.45}table.sft tr.offr input{text-decoration:line-th
 table.sft tr.lv td{background:#f5f0ff}
 .ps{display:block;color:#0369a1;font-size:12px;font-weight:700;margin-top:2px}
 .pdfwrap{position:fixed;left:-10000px;top:0}
-.pdfbox{width:760px;background:#fff}
-.sfp{font-family:Tajawal,Tahoma,Arial,sans-serif;color:#000;background:#fff;padding:8px 6px;direction:rtl}
-.sfh{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
-.sfh>div b{display:block;font-size:17px;line-height:1.6}
-.sfh .logos img{height:64px;width:auto}
-.sfti{text-align:center;font-size:17px;margin:10px 0 14px;text-decoration:underline}
-.sfp table{width:100%;border-collapse:collapse;margin:0 0 12px;background:#fff}
-.sfp th,.sfp td{border:1px solid #000;padding:6px 8px;font-size:14px;color:#000;background:#fff}
-.sfi th{width:28%;background:#f2f2f2!important;text-align:start}
-.sfr th{background:#f2f2f2!important;text-align:center}.sfr td{text-align:center;height:26px}
-.sfr td:first-child{width:6%}.sfr td:nth-child(2){width:34%}.sfr td:nth-child(3){width:12%}.sfr td:nth-child(4){width:18%}
-.sfs1{font-size:15px;margin:10px 0}
-.sfsg{display:flex;justify-content:space-between;margin-top:28px;padding:0 20px}
-.sfsg div{text-align:center;min-width:180px}.sfsg span{font-weight:700;font-size:15px}.sfsg i{display:block;border-bottom:1px solid #000;height:36px}
-@media print{#print .sfp th,#print .sfp td{font-size:11pt}#print .sfr td{height:22px}}
+.pdfbox{width:174.6mm;background:#fff}
+/* نموذج زيارة المواقع: مطابق لملف الوورد (Letter، Times New Roman، نفس الأحجام وعرض الأعمدة) */
+.sfp{page:sitef;width:174mm;margin:0 auto;font-family:"Times New Roman",Times,serif;color:#000;background:#fff;direction:rtl;font-size:14pt;line-height:1.16}
+.sfp p{margin:0 0 8pt}
+.sfp .h1{text-align:center;font-weight:700;font-size:20pt}
+.sfp .ti{font-size:14pt;font-weight:400;padding-inline-start:1.3em}
+.sfp .sp{margin:0 0 8pt}
+.sfp .s1{font-weight:700;font-size:14pt;margin-inline-end:-2mm}
+.sfp table{border-collapse:collapse;table-layout:fixed;margin:0 auto;background:#fff}
+.sfp td{border:1px solid #000;text-align:center;vertical-align:middle;color:#000;background:#fff;font-weight:700;padding:0 1.9mm;line-height:1.15}
+.sfp .sfi{width:151.2mm}.sfp .sfi td{font-size:16pt;height:6.95mm}
+.sfp .sfr{width:174.1mm}.sfp .sfr td{font-family:Arial,Helvetica,sans-serif;font-size:12pt;height:6.5mm}
+.sfp .sfr tr.hd td,.sfp .sfr td.n{font-size:14pt}
+.sfp .sg{font-weight:700;font-size:16pt;margin-top:12pt}.sfp .sg span:first-child{display:inline-block;margin-inline-end:15em}
+@page sitef{size:letter;margin:25.4mm 20.6mm 10mm 20.6mm}
+.pdfbox .sfp{width:174.6mm}
+.sfprev{overflow:auto;background:#e5e7eb;padding:12px;border-radius:10px}
+.sfpage{background:#fff;width:216mm;min-height:279mm;padding:25.4mm 20.6mm 10mm;margin:0 auto;box-shadow:0 4px 18px rgba(0,0,0,.18);box-sizing:border-box;zoom:.62}
+@media (max-width:700px){.sfpage{zoom:.42}}
+table.sft tr.overr td{opacity:.55;background:#fff7ed}
+.chip.ok{background:#dcfce7;color:#166534}
